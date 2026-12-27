@@ -1,0 +1,100 @@
+namespace churchyear
+
+priv fn day_on(text: str) -> Day {
+    let d = parse_date(text) ?? Date { year: 2000, month: 1, day: 1 }
+    describe(d) ?? Day {
+        date: d, weekday: 0, season: .Advent, name: "", celebration: "", week: 0,
+        color: .None, alt_color: .None, liturgical_year: 0, sunday_cycle: "", weekday_cycle: "",
+    }
+}
+
+priv fn check_name(text: str, want: str) {
+    let got = day_on(text).name
+    assert got == want
+}
+
+test "Sunday and weekday names" {
+    check_name("2026-11-29", "First Sunday of Advent")
+    check_name("2026-12-13", "Third Sunday of Advent")
+    check_name("2026-12-24", "Thursday of the Fourth Week of Advent")
+    check_name("2026-12-25", "Christmas Day")
+    check_name("2026-12-26", "Second Day in the Octave of Christmas")
+    check_name("2026-12-27", "Holy Family")
+    check_name("2027-01-01", "Solemnity of Mary, Mother of God")
+    check_name("2027-01-03", "Second Sunday after Christmas")
+    check_name("2027-01-04", "Monday of Christmastide")
+    check_name("2027-01-06", "Epiphany of the Lord")
+    check_name("2027-01-08", "Friday after Epiphany")
+    check_name("2026-01-12", "Monday of the First Week in Ordinary Time")
+    check_name("2026-01-18", "Second Sunday in Ordinary Time")
+    check_name("2026-02-17", "Tuesday of the Sixth Week in Ordinary Time")
+    check_name("2026-02-18", "Ash Wednesday")
+    check_name("2026-02-19", "Thursday after Ash Wednesday")
+    check_name("2026-02-22", "First Sunday of Lent")
+    check_name("2026-03-15", "Fourth Sunday of Lent")
+    check_name("2026-03-29", "Palm Sunday")
+    check_name("2026-04-01", "Wednesday of Holy Week")
+    check_name("2026-04-02", "Maundy Thursday")
+    check_name("2026-04-05", "Easter Sunday")
+    check_name("2026-04-06", "Monday in the Octave of Easter")
+    check_name("2026-04-12", "Second Sunday of Easter")
+    check_name("2026-04-21", "Tuesday of the Third Week of Easter")
+    check_name("2026-05-14", "Ascension of the Lord")
+    check_name("2026-05-17", "Seventh Sunday of Easter")
+    check_name("2026-05-24", "Pentecost")
+    check_name("2026-05-31", "Trinity Sunday")
+    check_name("2026-11-22", "Christ the King")
+    check_name("2026-11-28", "Saturday of the Thirty-fourth Week in Ordinary Time")
+}
+
+test "Ordinary Time resumes after Pentecost so the last week is the 34th" {
+    // 2026: weeks 1 to 6 before Lent, then week 8 from the Monday after Pentecost.
+    assert day_on("2026-05-25").week == 8
+    assert day_on("2026-06-07").name == "Tenth Sunday in Ordinary Time"
+    // 2024 had Easter on March 31 and Pentecost on May 19.
+    assert day_on("2024-05-20").week == 7
+    assert day_on("2024-11-24").week == 34
+    // Every Ordinary Time day of 2000 to 2100 is in weeks 1 to 34, and the Saturday
+    // before Advent Sunday is always in week 34.
+    for year in 2000u64..=2100 {
+        let first = Date.new(year, 1, 1)?
+        for k in 0u64..365 {
+            let day = describe(first.plus(k))?
+            if day.season == .OrdinaryTime { assert day.week >= 1 && day.week <= 34 }
+        }
+        assert describe(advent_sunday(year)?.minus(1))?.week == 34
+    }
+}
+
+test "colors of days" {
+    assert day_on("2026-12-13").alt_color == .Some(.Rose)
+    assert day_on("2026-12-13").color == .Some(.Violet)
+    assert day_on("2026-03-15").alt_color == .Some(.Rose)
+    assert day_on("2026-03-22").alt_color == .None
+    assert day_on("2026-03-29").color == .Some(.Red)
+    assert day_on("2026-04-03").color == .Some(.Red)
+    assert day_on("2026-04-04").color == .None
+    assert day_on("2026-05-24").color == .Some(.Red)
+    assert day_on("2026-05-31").color == .Some(.White)
+    assert day_on("2026-07-14").color == .Some(.Green)
+    assert day_on("2026-12-29").color == .Some(.White)
+}
+
+test "weeks, celebrations and cycles of a day" {
+    let gaudete = day_on("2026-12-13")
+    assert gaudete.season == .Advent && gaudete.week == 3 && gaudete.weekday == 0
+    assert gaudete.liturgical_year == 2027 && gaudete.sunday_cycle == "B" && gaudete.weekday_cycle == "I"
+    let easter_day = day_on("2026-04-05")
+    assert easter_day.celebration == "easter" && easter_day.week == 1
+    assert day_on("2026-05-24").week == 0
+    assert day_on("2026-02-20").week == 0
+    assert day_on("2026-12-25").week == 0 && day_on("2026-12-25").celebration == "christmas"
+    assert day_on("2026-07-14").celebration == ""
+    let leap = day_on("2024-02-29")
+    assert leap.name == "Thursday of the Second Week of Lent" && leap.sunday_cycle == "B"
+}
+
+test "ordinal words" {
+    assert ordinal(1) == "First" && ordinal(12) == "Twelfth" && ordinal(20) == "Twentieth"
+    assert ordinal(21) == "Twenty-first" && ordinal(30) == "Thirtieth" && ordinal(34) == "Thirty-fourth"
+}
