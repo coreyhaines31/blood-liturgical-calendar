@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Blood keeps the toolchain pin in workspace.blood for a workspace (it refuses one in a
+      # member's package.blood), so read it there and fall back to package.blood.
+      - name: Read the pinned Blood version
+        id: pin
+        run: |
+          ver=$(sed -n 's/^ *toolchain: "\([0-9.]*\)".*/\1/p' workspace.blood package.blood | head -n 1)
+          test -n "$ver"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Install Blood ${{ steps.pin.outputs.version }}
+        run: |
+          ver=${{ steps.pin.outputs.version }}
+          curl -fsSLO "https://raw.githubusercontent.com/anomalyco/blood/v$ver/tools/install/install.sh"
+          sh install.sh --version "$ver"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check the toolchain
+        run: |
+          clang --version
+          blood --version
+          blood --version | grep -q "^blood ${{ steps.pin.outputs.version }} "
+
+      - name: Fetch packages
+        run: blood pkg fetch
+
+      - name: Check and lint
+        run: |
+          blood check
+          blood lint
+
+      - name: Test
+        run: blood test
+
+      - name: Build
+        run: blood build churchyear.cli.main -o churchyear
+
+      - name: Smoke-test the binary
+        run: |
+          ./churchyear --help
+          ./churchyear 2026 | grep -q "2026-04-05  Sun  Easter Sunday"
+          ./churchyear --date 2026-12-25 | grep -q "Name:     Christmas Day"
+          ./churchyear --json 2027 > year.json
+          grep -q '"easter": "2027-03-28"' year.json
+          ./churchyear --json --date 2026-11-29 > day.json
+          grep -q '"name": "First Sunday of Advent"' day.json
+          for bad in 2026-02-29 1582 nonsense --bogus; do
+            if ./churchyear "$bad"; then
+              echo "expected a non-zero exit for $bad" >&2
+              exit 1
+            fi
+          done
