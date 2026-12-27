@@ -1,0 +1,137 @@
+namespace churchyear
+
+priv fn ymd(year: u64, month: u64, day: u64) -> Date { Date { year, month, day } }
+
+test "Advent Sunday is the fourth Sunday before Christmas" {
+    assert advent_sunday(2026)? == ymd(2026, 11, 29)
+    assert advent_sunday(2025)? == ymd(2025, 11, 30)
+    assert advent_sunday(2027)? == ymd(2027, 11, 28)
+    assert advent_sunday(2022)? == ymd(2022, 11, 27)
+    // Christmas Day on a Monday puts Advent Sunday on December 3, its latest date.
+    assert advent_sunday(2023)? == ymd(2023, 12, 3)
+    // Christmas Day on a Sunday: the Sunday before is the Fourth Sunday of Advent.
+    assert advent_sunday(2022)?.plus(21) == ymd(2022, 12, 18)
+}
+
+test "Advent Sunday is the Sunday nearest St Andrew's Day in every year" {
+    for year in MIN_YEAR..=MAX_YEAR {
+        let a = advent_sunday(year)?
+        let gap = days_between(ymd(year, 11, 30), a)
+        assert a.weekday() == 0 && gap >= -3 && gap <= 3
+        let to_christmas = days_between(a, ymd(year, 12, 25))
+        assert to_christmas >= 22 && to_christmas <= 28
+    }
+}
+
+test "Ash Wednesday is 46 days before Easter, across leap days" {
+    assert ash_wednesday(2024)? == ymd(2024, 2, 14)
+    assert ash_wednesday(2025)? == ymd(2025, 3, 5)
+    assert ash_wednesday(2026)? == ymd(2026, 2, 18)
+    assert ash_wednesday(2027)? == ymd(2027, 2, 10)
+    assert ash_wednesday(2038)? == ymd(2038, 3, 10)
+    // Easter 2008 was March 23, so Ash Wednesday counted back over February 29.
+    assert ash_wednesday(2008)? == ymd(2008, 2, 6)
+    // 2100 is not a leap year; 2000 was.
+    assert ash_wednesday(2100)? == ymd(2100, 2, 10)
+    assert ash_wednesday(2000)? == ymd(2000, 3, 8)
+    assert ash_wednesday(2026)?.weekday() == 3
+}
+
+test "Pentecost and the other days that follow Easter" {
+    assert pentecost(2024)? == ymd(2024, 5, 19)
+    assert pentecost(2025)? == ymd(2025, 6, 8)
+    assert pentecost(2026)? == ymd(2026, 5, 24)
+    assert pentecost(2027)? == ymd(2027, 5, 16)
+    assert pentecost(2038)? == ymd(2038, 6, 13)
+    assert ascension(2026)? == ymd(2026, 5, 14) && ascension(2026)?.weekday() == 4
+    assert trinity_sunday(2026)? == ymd(2026, 5, 31)
+    assert palm_sunday(2026)? == ymd(2026, 3, 29)
+    assert maundy_thursday(2026)? == ymd(2026, 4, 2)
+    assert good_friday(2026)? == ymd(2026, 4, 3)
+    assert holy_saturday(2026)? == ymd(2026, 4, 4)
+}
+
+test "Christmas, Epiphany, the Baptism of the Lord, Holy Family and Christ the King" {
+    assert christmas(2026)? == ymd(2026, 12, 25)
+    assert epiphany(2026)? == ymd(2026, 1, 6)
+    assert baptism_of_the_lord(2026)? == ymd(2026, 1, 11)
+    // January 6 on a Sunday: the Baptism is the next Sunday, not the same day.
+    assert baptism_of_the_lord(2019)? == ymd(2019, 1, 13)
+    assert baptism_of_the_lord(2024)? == ymd(2024, 1, 7)
+    assert holy_family(2026)? == ymd(2026, 12, 27)
+    assert holy_family(2022)? == ymd(2022, 12, 30)
+    assert christ_the_king(2026)? == ymd(2026, 11, 22)
+}
+
+test "seasons cover each year without gaps" {
+    for year in MIN_YEAR..=MAX_YEAR {
+        let spans = seasons(year)?
+        assert spans[0].start == ymd(year, 1, 1)
+        assert spans[spans.len() - 1].end == ymd(year, 12, 31)
+        for i in 1..spans.len() {
+            assert spans[i].start == spans[i - 1].end.plus(1)
+            assert !spans[i].end.before(spans[i].start)
+        }
+    }
+}
+
+priv fn expect_season(year: u64, month: u64, day: u64, want: Season) {
+    let got = season_of(ymd(year, month, day)) ?? .Advent
+    assert got == want
+}
+
+test "season boundaries in 2026 and early 2027" {
+    expect_season(2026, 1, 1, .Christmas)
+    expect_season(2026, 1, 11, .Christmas)
+    expect_season(2026, 1, 12, .OrdinaryTime)
+    expect_season(2026, 2, 17, .OrdinaryTime)
+    expect_season(2026, 2, 18, .Lent)
+    expect_season(2026, 4, 1, .Lent)
+    expect_season(2026, 4, 2, .Triduum)
+    expect_season(2026, 4, 4, .Triduum)
+    expect_season(2026, 4, 5, .Easter)
+    expect_season(2026, 5, 24, .Easter)
+    expect_season(2026, 5, 25, .OrdinaryTime)
+    expect_season(2026, 11, 28, .OrdinaryTime)
+    expect_season(2026, 11, 29, .Advent)
+    expect_season(2026, 12, 24, .Advent)
+    expect_season(2026, 12, 25, .Christmas)
+    expect_season(2027, 1, 10, .Christmas)
+    expect_season(2027, 1, 11, .OrdinaryTime)
+    // Leap day 2024 falls in Lent (Ash Wednesday was February 14).
+    expect_season(2024, 2, 29, .Lent)
+}
+
+test "Sunday and weekday cycles" {
+    assert sunday_cycle(2026) == "A" && sunday_cycle(2027) == "B" && sunday_cycle(2025) == "C"
+    assert weekday_cycle(2026) == "II" && weekday_cycle(2027) == "I"
+    assert liturgical_year(ymd(2026, 11, 28))? == 2026
+    assert liturgical_year(ymd(2026, 11, 29))? == 2027
+    assert liturgical_year(ymd(2026, 12, 31))? == 2027
+    let cy = church_year(2026)?
+    assert cy.sunday_cycle == "A" && cy.weekday_cycle == "II" && cy.next_sunday_cycle == "B"
+    assert cy.easter == ymd(2026, 4, 5) && cy.orthodox_easter == ymd(2026, 4, 12)
+}
+
+test "celebrations are in date order with their colors" {
+    let cs = celebrations(2026)?
+    for i in 1..cs.len() { assert cs[i - 1].date.before(cs[i].date) }
+    for c in cs {
+        if c.key == "pentecost" { assert c.color == .Some(.Red) }
+        if c.key == "holy_saturday" { assert c.color == .None }
+        if c.key == "ash_wednesday" { assert c.color == .Some(.Violet) }
+    }
+    // Christmas on a Sunday: Holy Family falls on Friday December 30, still after Christmas.
+    let late = celebrations(2022)?
+    assert late[late.len() - 1].key == "holy_family" && late[late.len() - 1].date == ymd(2022, 12, 30)
+}
+
+test "seasons have their colors" {
+    assert Season.Advent.color() == .Some(.Violet)
+    assert Season.Christmas.color() == .Some(.White)
+    assert Season.OrdinaryTime.color() == .Some(.Green)
+    assert Season.Lent.color() == .Some(.Violet)
+    assert Season.Triduum.color() == .None
+    assert Season.Easter.color() == .Some(.White)
+    assert Season.OrdinaryTime.key() == "ordinary_time" && Color.Violet.name() == "violet"
+}

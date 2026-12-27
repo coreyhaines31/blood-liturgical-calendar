@@ -1,0 +1,260 @@
+/// The Western church year: its seasons, liturgical colors, principal movable and fixed
+/// celebrations, and the Sunday (A, B, C) and weekday (I, II) cycles.
+///
+/// Conventions follow the post-1969 Roman Rite General Roman Calendar, which the
+/// Revised Common Lectionary used by many Anglican and Lutheran churches shares for these
+/// dates: Epiphany is kept on January 6, the Baptism of the Lord on the Sunday after it,
+/// and the Ascension on the Thursday 39 days after Easter (none of them moved to a Sunday).
+namespace churchyear
+
+/// A season of the church year.
+@derive(Copy, Eq, Show)
+pub enum Season {
+    Advent
+    Christmas
+    OrdinaryTime
+    Lent
+    Triduum
+    Easter
+}
+
+/// A liturgical color, as named in the Roman Missal's General Instruction (no. 346).
+@derive(Copy, Eq, Show)
+pub enum Color {
+    White
+    Red
+    Green
+    Violet
+    Rose
+}
+
+/// The season's display name, such as `"Ordinary Time"`.
+pub fn Season.name(s: Season) -> str {
+    match s {
+        .Advent => "Advent",
+        .Christmas => "Christmastide",
+        .OrdinaryTime => "Ordinary Time",
+        .Lent => "Lent",
+        .Triduum => "Paschal Triduum",
+        .Easter => "Eastertide",
+    }
+}
+
+/// A stable lowercase key for the season, such as `"ordinary_time"`.
+pub fn Season.key(s: Season) -> str {
+    match s {
+        .Advent => "advent",
+        .Christmas => "christmas",
+        .OrdinaryTime => "ordinary_time",
+        .Lent => "lent",
+        .Triduum => "triduum",
+        .Easter => "easter",
+    }
+}
+
+/// The season's color, or `.None` for the Triduum, whose three days each have their own.
+pub fn Season.color(s: Season) -> Option<Color> {
+    match s {
+        .Advent => .Some(.Violet),
+        .Christmas => .Some(.White),
+        .OrdinaryTime => .Some(.Green),
+        .Lent => .Some(.Violet),
+        .Triduum => .None,
+        .Easter => .Some(.White),
+    }
+}
+
+/// The color's lowercase name, such as `"violet"`.
+pub fn Color.name(c: Color) -> str {
+    match c {
+        .White => "white",
+        .Red => "red",
+        .Green => "green",
+        .Violet => "violet",
+        .Rose => "rose",
+    }
+}
+
+/// One dated celebration of the church year. `color` is `.None` when no single color
+/// applies (Holy Saturday has no Mass by day).
+@derive(Eq, Show)
+pub struct Celebration {
+    pub key: str,
+    pub name: str,
+    pub date: Date,
+    pub color: Option<Color>,
+}
+
+/// One season's run of days, both ends included.
+@derive(Copy, Eq, Show)
+pub struct SeasonSpan {
+    pub season: Season,
+    pub start: Date,
+    pub end: Date,
+}
+
+/// Everything the library computes for one calendar year.
+@derive(Eq, Show)
+pub struct ChurchYear {
+    /// The calendar year, January 1 to December 31.
+    pub year: u64,
+    /// Western (Gregorian) Easter Sunday.
+    pub easter: Date,
+    /// Eastern Orthodox Easter Sunday, as a Gregorian date.
+    pub orthodox_easter: Date,
+    /// The principal celebrations falling in the calendar year, in date order.
+    pub celebrations: Vec<Celebration>,
+    /// The seasons covering January 1 to December 31, in order. The first and last are
+    /// clipped to the calendar year; Christmastide carries over into the next year.
+    pub seasons: Vec<SeasonSpan>,
+    /// The liturgical year in progress on January 1 (it began the previous Advent).
+    pub liturgical_year: u64,
+    /// Its Sunday lectionary cycle: `"A"`, `"B"` or `"C"`.
+    pub sunday_cycle: str,
+    /// Its weekday lectionary cycle: `"I"` or `"II"`.
+    pub weekday_cycle: str,
+    /// The Sunday cycle that begins on this year's Advent Sunday.
+    pub next_sunday_cycle: str,
+}
+
+/// Christmas Day, December 25.
+pub fn christmas(year: u64) -> Date fails { BadDate } { Date.new(year, 12, 25)? }
+
+/// The Epiphany of the Lord, kept on January 6.
+pub fn epiphany(year: u64) -> Date fails { BadDate } { Date.new(year, 1, 6)? }
+
+/// The Baptism of the Lord: the first Sunday after January 6 (January 7 to 13).
+pub fn baptism_of_the_lord(year: u64) -> Date fails { BadDate } {
+    epiphany(year)?.sunday_after()
+}
+
+/// Ash Wednesday, 46 days before Easter.
+pub fn ash_wednesday(year: u64) -> Date fails { BadDate } { easter(year)?.minus(46) }
+
+/// Palm Sunday, the Sunday before Easter.
+pub fn palm_sunday(year: u64) -> Date fails { BadDate } { easter(year)?.minus(7) }
+
+/// Maundy (Holy) Thursday, three days before Easter.
+pub fn maundy_thursday(year: u64) -> Date fails { BadDate } { easter(year)?.minus(3) }
+
+/// Good Friday, two days before Easter.
+pub fn good_friday(year: u64) -> Date fails { BadDate } { easter(year)?.minus(2) }
+
+/// Holy Saturday, the day before Easter.
+pub fn holy_saturday(year: u64) -> Date fails { BadDate } { easter(year)?.minus(1) }
+
+/// The Ascension of the Lord, the Thursday 39 days after Easter.
+pub fn ascension(year: u64) -> Date fails { BadDate } { easter(year)?.plus(39) }
+
+/// Pentecost, the Sunday 49 days after Easter.
+pub fn pentecost(year: u64) -> Date fails { BadDate } { easter(year)?.plus(49) }
+
+/// Trinity Sunday, the Sunday after Pentecost.
+pub fn trinity_sunday(year: u64) -> Date fails { BadDate } { easter(year)?.plus(56) }
+
+/// Advent Sunday, the First Sunday of Advent: the fourth Sunday before Christmas Day,
+/// which is also the Sunday nearest St Andrew's Day (November 30), from November 27 to December 3.
+pub fn advent_sunday(year: u64) -> Date fails { BadDate } {
+    Date.new(year, 12, 24)?.sunday_on_or_before().minus(21)
+}
+
+/// Christ the King, the last Sunday before Advent.
+pub fn christ_the_king(year: u64) -> Date fails { BadDate } { advent_sunday(year)?.minus(7) }
+
+/// The Holy Family: the Sunday between December 26 and 31, or December 30 when
+/// Christmas Day is a Sunday and there is none.
+pub fn holy_family(year: u64) -> Date fails { BadDate } {
+    let c = christmas(year)?
+    if c.weekday() == 0 { Date.new(year, 12, 30)? } else { c.sunday_after() }
+}
+
+/// The Sunday lectionary cycle for a liturgical year (named for the calendar year it ends in):
+/// `"A"` when the year leaves remainder 1 when divided by 3, `"B"` for 2, `"C"` for 0.
+pub fn sunday_cycle(liturgical_year: u64) -> str {
+    match liturgical_year % 3 {
+        1 => "A",
+        2 => "B",
+        _ => "C",
+    }
+}
+
+/// The weekday lectionary cycle for a liturgical year: `"I"` in odd years, `"II"` in even ones.
+pub fn weekday_cycle(liturgical_year: u64) -> str {
+    if liturgical_year % 2 == 1 { "I" } else { "II" }
+}
+
+/// The liturgical year a date belongs to, named for the calendar year it ends in:
+/// a date on or after Advent Sunday belongs to the next year.
+pub fn liturgical_year(d: Date) -> u64 fails { BadDate } {
+    if d.before(advent_sunday(d.year)?) { d.year } else { d.year + 1 }
+}
+
+priv fn celebration(key: str, name: str, date: Date, color: Option<Color>) -> Celebration {
+    Celebration { key: key.clone(), name: name.clone(), date, color }
+}
+
+/// The principal celebrations of a calendar year, in date order.
+pub fn celebrations(year: u64) -> Vec<Celebration> fails { BadDate } {
+    let e = easter(year)?
+    [
+        celebration("mary_mother_of_god", "Solemnity of Mary, Mother of God", Date.new(year, 1, 1)?, .Some(.White)),
+        celebration("epiphany", "Epiphany of the Lord", epiphany(year)?, .Some(.White)),
+        celebration("baptism_of_the_lord", "Baptism of the Lord", baptism_of_the_lord(year)?, .Some(.White)),
+        celebration("ash_wednesday", "Ash Wednesday", e.minus(46), .Some(.Violet)),
+        celebration("palm_sunday", "Palm Sunday", e.minus(7), .Some(.Red)),
+        celebration("maundy_thursday", "Maundy Thursday", e.minus(3), .Some(.White)),
+        celebration("good_friday", "Good Friday", e.minus(2), .Some(.Red)),
+        celebration("holy_saturday", "Holy Saturday", e.minus(1), .None),
+        celebration("easter", "Easter Sunday", e, .Some(.White)),
+        celebration("ascension", "Ascension of the Lord", e.plus(39), .Some(.White)),
+        celebration("pentecost", "Pentecost", e.plus(49), .Some(.Red)),
+        celebration("trinity_sunday", "Trinity Sunday", e.plus(56), .Some(.White)),
+        celebration("christ_the_king", "Christ the King", christ_the_king(year)?, .Some(.White)),
+        celebration("advent_sunday", "First Sunday of Advent", advent_sunday(year)?, .Some(.Violet)),
+        celebration("christmas", "Christmas Day", christmas(year)?, .Some(.White)),
+        celebration("holy_family", "Holy Family", holy_family(year)?, .Some(.White)),
+    ]
+}
+
+/// The seasons that cover January 1 to December 31 of `year`, in order.
+pub fn seasons(year: u64) -> Vec<SeasonSpan> fails { BadDate } {
+    let e = easter(year)?
+    let ash = e.minus(46)
+    let pent = e.plus(49)
+    let baptism = baptism_of_the_lord(year)?
+    let advent = advent_sunday(year)?
+    let xmas = christmas(year)?
+    [
+        SeasonSpan { season: .Christmas, start: Date.new(year, 1, 1)?, end: baptism },
+        SeasonSpan { season: .OrdinaryTime, start: baptism.plus(1), end: ash.minus(1) },
+        SeasonSpan { season: .Lent, start: ash, end: e.minus(4) },
+        SeasonSpan { season: .Triduum, start: e.minus(3), end: e.minus(1) },
+        SeasonSpan { season: .Easter, start: e, end: pent },
+        SeasonSpan { season: .OrdinaryTime, start: pent.plus(1), end: advent.minus(1) },
+        SeasonSpan { season: .Advent, start: advent, end: xmas.minus(1) },
+        SeasonSpan { season: .Christmas, start: xmas, end: Date.new(year, 12, 31)? },
+    ]
+}
+
+/// Everything the library computes for one calendar year.
+pub fn church_year(year: u64) -> ChurchYear fails { BadDate } {
+    ChurchYear {
+        year,
+        easter: easter(year)?,
+        orthodox_easter: orthodox_easter(year)?,
+        celebrations: celebrations(year)?,
+        seasons: seasons(year)?,
+        liturgical_year: year,
+        sunday_cycle: sunday_cycle(year),
+        weekday_cycle: weekday_cycle(year),
+        next_sunday_cycle: sunday_cycle(year + 1),
+    }
+}
+
+/// The season a date falls in.
+pub fn season_of(d: Date) -> Season fails { BadDate } {
+    for span in seasons(d.year)? {
+        if !d.before(span.start) && !span.end.before(d) { return span.season }
+    }
+    .OrdinaryTime
+}
