@@ -1,0 +1,153 @@
+/// `churchyear`: prints a year's church calendar, or what the church year says about one date.
+namespace churchyear.cli
+
+pub const VERSION: str = "0.1.0"
+
+pub const USAGE: str = """
+Usage: churchyear [--json] <year>
+       churchyear [--json] --date <YYYY-MM-DD>
+
+Computes the Western church year (Roman Rite conventions, shared by the Revised
+Common Lectionary) for a year from 1583 to 9999, or describes one date.
+
+  <year>               Easter, Orthodox Easter, the principal celebrations and the
+                       seasons of that calendar year, with their colors and cycles
+  --date <YYYY-MM-DD>  The season, day name, week, color and cycles of one date
+                       (a bare YYYY-MM-DD argument works too)
+
+Options:
+  --json        Print the result as JSON
+  -h, --help    Show this help
+  --version     Show the version
+
+Exit status: 0 on success, 1 for a date or year that does not exist or is out
+of range, 2 for a usage error.
+"""
+
+/// What the command line asked for.
+@derive(Eq, Show)
+pub enum Command {
+    Year { year: u64, json: bool },
+    Day { date: churchyear.Date, json: bool },
+    Help,
+    Version,
+    /// Arguments the command does not understand: exit status 2.
+    Usage { message: str },
+    /// A well-formed request for a date or year that does not exist or is out of range: exit status 1.
+    Invalid { message: str },
+}
+
+priv fn looks_like_date(a: str) -> bool { a.len() >= 8 && a.contains("-") }
+
+/// Parses command-line arguments (without the program name).
+pub fn parse_args(args: Vec<str>) -> Command {
+    let json = false
+    let date_text = ""
+    let year_text = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "-h" || a == "--help" { return .Help }
+        if a == "--version" { return .Version }
+        if a == "--json" { json = true; continue }
+        if a == "--date" || a.starts_with("--date=") {
+            let value = if a == "--date" {
+                if i >= args.len() { return .Usage { message: "--date needs a YYYY-MM-DD date" } }
+                i += 1
+                args[i - 1].clone()
+            } else {
+                a["--date=".len()..a.len()].clone()
+            }
+            if !date_text.is_empty() || !year_text.is_empty() { return .Usage { message: "give one year or one date" } }
+            if value.is_empty() { return .Usage { message: "--date needs a YYYY-MM-DD date" } }
+            date_text = value
+            continue
+        }
+        if a.starts_with("-") && a.len() > 1 { return .Usage { message: "unknown option $a" } }
+        if !date_text.is_empty() || !year_text.is_empty() { return .Usage { message: "give one year or one date" } }
+        if looks_like_date(a) { date_text = a } else { year_text = a }
+    }
+    if !date_text.is_empty() {
+        let date = churchyear.parse_date(date_text) catch { churchyear.BadDate { message } => return .Invalid { message } }
+        return .Day { date, json }
+    }
+    if year_text.is_empty() { return .Usage { message: "missing a year or --date" } }
+    let year = churchyear.parse_year(year_text) catch { churchyear.BadDate { message } => return .Invalid { message } }
+    .Year { year, json }
+}
+
+priv fn pad(s: str, width: u64) -> str {
+    let out = s.clone()
+    while out.len() < width { out.push(" ") }
+    out
+}
+
+priv fn color_text(c: Option<str>) -> str {
+    match c {
+        .Some(name) => name.clone(),
+        .None => "(no single color)",
+    }
+}
+
+/// The plain-text calendar for a year.
+pub fn render_year(rep: churchyear.YearReport) -> str {
+    let out = "Church year ${rep.year} (Western; Roman Rite conventions)\n\n"
+    out.push("Liturgical year ${rep.liturgical_year}: Sunday cycle ${rep.sunday_cycle}, weekday cycle ${rep.weekday_cycle}")
+    out.push(" (began ${rep.liturgical_year_start})\n")
+    out.push("Liturgical year ${rep.next_liturgical_year}: Sunday cycle ${rep.next_sunday_cycle}, begins on Advent Sunday\n\n")
+    out.push("Easter:          ${rep.easter}\n")
+    out.push("Orthodox Easter: ${rep.orthodox_easter} (Julian computus, given as a Gregorian date)\n\n")
+    out.push("Celebrations\n")
+    for c in rep.celebrations {
+        out.push("  ${c.date}  ${c.weekday[0..3]}  ${pad(c.name, 34)} ${color_text(c.color)}\n")
+    }
+    out.push("\nSeasons\n")
+    for s in rep.seasons {
+        out.push("  ${s.start} to ${s.end}  ${pad(s.name, 16)} ${color_text(s.color)}\n")
+    }
+    out
+}
+
+/// The plain-text description of one date.
+pub fn render_day(rep: churchyear.DayReport) -> str {
+    let out = "${rep.date} (${rep.weekday})\n"
+    out.push("  Name:     ${rep.name}\n")
+    out.push("  Season:   ${rep.season_name}\n")
+    if rep.week is .Some(w) { out.push("  Week:     $w\n") }
+    let color = color_text(rep.color)
+    if rep.alt_color is .Some(alt) { color.push(" (or $alt)") }
+    out.push("  Color:    $color\n")
+    out.push("  Year:     liturgical year ${rep.liturgical_year}, Sunday cycle ${rep.sunday_cycle}, weekday cycle ${rep.weekday_cycle}\n")
+    out
+}
+
+/// The output and exit status for a parsed command.
+pub fn run(cmd: Command) -> (str, str, u8) {
+    match cmd {
+        .Help => (USAGE, "", 0),
+        .Version => ("churchyear $VERSION\n", "", 0),
+        .Usage { message } => ("", "churchyear: $message\n$USAGE", 2),
+        .Invalid { message } => ("", "churchyear: $message\n", 1),
+        .Year { year, json } => {
+            let rep = churchyear.year_report(year) catch { churchyear.BadDate { message } => return ("", "churchyear: $message\n", 1) }
+            let text = if json { "${std.json.encode_pretty(rep)}\n" } else { render_year(rep) }
+            (text, "", 0)
+        },
+        .Day { date, json } => {
+            let rep = churchyear.day_report(date) catch { churchyear.BadDate { message } => return ("", "churchyear: $message\n", 1) }
+            let text = if json { "${std.json.encode_pretty(rep)}\n" } else { render_day(rep) }
+            (text, "", 0)
+        },
+    }
+}
+
+/// Parses the arguments, prints the result, and answers the exit status.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let (out, err, code) = run(parse_args(std.os.args()))
+        if !out.is_empty() { std.sys.Stdio.write_out(out) ?? () }
+        if !err.is_empty() { std.sys.Stdio.eprintln(err.trim()) }
+        code
+    }
+}

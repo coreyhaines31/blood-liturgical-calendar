@@ -1,0 +1,5 @@
+/// The `churchyear` library (this folder) and its command-line program (`cli/`).
+Workspace {
+    members: [".", "cli"]
+    toolchain: "0.0.24"
+}

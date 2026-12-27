@@ -1,8 +1,8 @@
 /// Western church-year dates and seasons, computed for any year from 1583 to 9999.
+/// A library with no host access; the `churchyear` command lives in `cli/`.
 Package {
     name: "churchyear"
     version: "0.1.0"
-    toolchain: "0.0.24"
     caps: []
     test_caps: []
 }

@@ -1,0 +1,67 @@
+namespace churchyear.cli
+
+test "command-line arguments" {
+    assert parse_args(["2026"]) == .Year { year: 2026, json: false }
+    assert parse_args(["--json", "2027"]) == .Year { year: 2027, json: true }
+    let christmas = churchyear.Date { year: 2026, month: 12, day: 25 }
+    assert parse_args(["--date", "2026-12-25"]) == .Day { date: christmas, json: false }
+    assert parse_args(["--date=2026-12-25", "--json"]) == .Day { date: christmas, json: true }
+    assert parse_args(["2026-12-25"]) == .Day { date: christmas, json: false }
+    assert parse_args(["-h"]) == .Help && parse_args(["2026", "--help"]) == .Help
+    assert parse_args(["--version"]) == .Version
+    assert parse_args([]) is .Usage { .. }
+    assert parse_args(["--json"]) is .Usage { .. }
+    assert parse_args(["--date"]) is .Usage { .. }
+    assert parse_args(["--date="]) is .Usage { .. }
+    assert parse_args(["--nope", "2026"]) is .Usage { .. }
+    assert parse_args(["2026", "2027"]) is .Usage { .. }
+    assert parse_args(["--date", "2026-12-25", "2026"]) is .Usage { .. }
+    assert parse_args(["--date", "2026-02-30"]) is .Invalid { .. }
+    assert parse_args(["1582"]) is .Invalid { .. }
+    assert parse_args(["twenty"]) is .Invalid { .. }
+}
+
+test "exit status and streams" {
+    let (out, err, code) = run(parse_args(["2026"]))
+    assert code == 0 && err.is_empty()
+    assert out.contains("  2026-04-05  Sun  Easter Sunday")
+    assert out.contains("  2026-11-29  Sun  First Sunday of Advent")
+    assert out.contains("Orthodox Easter: 2026-04-12")
+    assert out.contains("Sunday cycle A, weekday cycle II (began 2025-11-30)")
+    assert out.contains("  2026-02-18 to 2026-04-01  Lent             violet")
+    let (bad_out, bad_err, bad_code) = run(parse_args(["--date", "2026-02-29"]))
+    assert bad_code == 1 && bad_out.is_empty() && bad_err.contains("day 29 is not in February 2026")
+    let (_, usage_err, usage_code) = run(parse_args(["--bogus"]))
+    assert usage_code == 2 && usage_err.contains("unknown option --bogus") && usage_err.contains("Usage:")
+    let (help, _, help_code) = run(.Help)
+    assert help_code == 0 && help.contains("--json")
+}
+
+test "the day report as text and JSON" {
+    let (text, _, code) = run(parse_args(["--date", "2026-12-13"]))
+    assert code == 0
+    assert text.contains("Name:     Third Sunday of Advent\n")
+    assert text.contains("Week:     3\n")
+    assert text.contains("Color:    violet (or rose)\n")
+    let (json, _, _) = run(parse_args(["--json", "--date", "2026-12-13"]))
+    let rep = std.json.decode<churchyear.DayReport>(json)?
+    assert rep.name == "Third Sunday of Advent" && rep.season == "advent" && rep.week == .Some(3)
+    assert rep.color == .Some("violet") && rep.alt_color == .Some("rose") && rep.celebration == .None
+    assert rep.liturgical_year == 2027 && rep.sunday_cycle == "B"
+    let (sat, _, _) = run(parse_args(["--json", "2026-04-04"]))
+    assert sat.contains("\"color\": null")
+}
+
+test "the year report as JSON" {
+    let (json, _, code) = run(parse_args(["--json", "2027"]))
+    assert code == 0
+    let rep = std.json.decode<churchyear.YearReport>(json)?
+    assert rep.year == 2027 && rep.easter == "2027-03-28" && rep.orthodox_easter == "2027-05-02"
+    assert rep.sunday_cycle == "B" && rep.next_sunday_cycle == "C" && rep.liturgical_year_start == "2026-11-29"
+    assert rep.seasons.len() == 8 && rep.seasons[2].season == "lent" && rep.seasons[2].start == "2027-02-10"
+    let found = false
+    for c in rep.celebrations {
+        if c.key == "pentecost" { found = c.date == "2027-05-16" && c.color == .Some("red") && c.weekday == "Sunday" }
+    }
+    assert found
+}
