@@ -1,0 +1,137 @@
+/// Describes one date of the church year: its season, the name of the Sunday or weekday,
+/// the week of the season, the liturgical color and the lectionary cycles.
+namespace churchyear
+
+/// What the church year says about one date.
+@derive(Eq, Show)
+pub struct Day {
+    pub date: Date,
+    /// 0 for Sunday through 6 for Saturday.
+    pub weekday: u64,
+    pub season: Season,
+    /// The name of the day, such as `"Third Sunday of Advent"`, `"Tuesday of the Second Week
+    /// of Lent"` or `"Pentecost"`.
+    pub name: str,
+    /// The key of the principal celebration on this date, such as `"easter"`, or `""`.
+    pub celebration: str,
+    /// The week of the season, counted the Roman way (Ordinary Time runs 1 to 34);
+    /// 0 in Christmastide, the Triduum, on Pentecost, and the days from Ash Wednesday to
+    /// the following Saturday.
+    pub week: u64,
+    /// The liturgical color, or `.None` where no single color applies (Holy Saturday).
+    pub color: Option<Color>,
+    /// A permitted alternative color: rose on the Third Sunday of Advent and the Fourth
+    /// Sunday of Lent.
+    pub alt_color: Option<Color>,
+    /// The liturgical year the date belongs to, named for the calendar year it ends in.
+    pub liturgical_year: u64,
+    pub sunday_cycle: str,
+    pub weekday_cycle: str,
+}
+
+/// An English ordinal word from 1 to 39, such as `"Thirty-Fourth"`.
+pub fn ordinal(n: u64) -> str {
+    let units = ["", "First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth"]
+    let lower = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]
+    let teens = ["Tenth", "Eleventh", "Twelfth", "Thirteenth", "Fourteenth", "Fifteenth", "Sixteenth", "Seventeenth", "Eighteenth", "Nineteenth"]
+    if n < 10 { return units[n].clone() }
+    if n < 20 { return teens[n - 10].clone() }
+    let tens = if n < 30 { "Twenty" } else { "Thirty" }
+    if n % 10 == 0 { return if n == 20 { "Twentieth" } else { "Thirtieth" } }
+    "$tens-${lower[n % 10]}"
+}
+
+priv fn weeks_since(from: Date, to: Date) -> u64 { (to.to_days() - from.to_days()) / 7 }
+
+/// Describes a date: season, day name, week, colors and cycles.
+pub fn describe(d: Date) -> Day fails { BadDate } {
+    let year = d.year
+    let season = season_of(d)?
+    let wd = d.weekday()
+    let wd_name = weekday_name(wd)
+    let sunday = d.sunday_on_or_before()
+    let e = easter(year)?
+    let ly = liturgical_year(d)?
+    let day = Day {
+        date: d,
+        weekday: wd,
+        season,
+        name: "",
+        celebration: "",
+        week: 0,
+        color: season.color(),
+        alt_color: .None,
+        liturgical_year: ly,
+        sunday_cycle: sunday_cycle(ly),
+        weekday_cycle: weekday_cycle(ly),
+    }
+    match season {
+        .Advent => {
+            day.week = weeks_since(advent_sunday(year)?, sunday) + 1
+            if wd == 0 {
+                day.name = "${ordinal(day.week)} Sunday of Advent"
+                if day.week == 3 { day.alt_color = .Some(.Rose) }
+            } else {
+                day.name = "$wd_name of the ${ordinal(day.week)} Week of Advent"
+            }
+        },
+        .Christmas => {
+            if d.month == 12 && d.day > 25 {
+                day.name = "${ordinal(d.day - 24)} Day in the Octave of Christmas"
+            } else if d.month == 1 && d.day < 6 {
+                day.name = if wd == 0 { "Second Sunday after Christmas" } else { "$wd_name of Christmastide" }
+            } else if d.month == 1 {
+                day.name = "$wd_name after Epiphany"
+            }
+        },
+        .OrdinaryTime => {
+            if d.before(e) {
+                day.week = weeks_since(baptism_of_the_lord(year)?, sunday) + 1
+            } else {
+                day.week = 34 - weeks_since(sunday, christ_the_king(year)?)
+            }
+            day.name = if wd == 0 {
+                "${ordinal(day.week)} Sunday in Ordinary Time"
+            } else {
+                "$wd_name of the ${ordinal(day.week)} Week in Ordinary Time"
+            }
+        },
+        .Lent => {
+            let first_sunday = e.minus(42)
+            if d.before(first_sunday) {
+                day.name = "$wd_name after Ash Wednesday"
+            } else {
+                day.week = weeks_since(first_sunday, sunday) + 1
+                if day.week == 6 {
+                    day.name = "$wd_name of Holy Week"
+                } else if wd == 0 {
+                    day.name = "${ordinal(day.week)} Sunday of Lent"
+                    if day.week == 4 { day.alt_color = .Some(.Rose) }
+                } else {
+                    day.name = "$wd_name of the ${ordinal(day.week)} Week of Lent"
+                }
+            }
+        },
+        .Triduum => {},
+        .Easter => {
+            // Pentecost closes Eastertide on its fiftieth day and starts no week of its own.
+            day.week = if d == e.plus(49) { 0 } else { weeks_since(e, sunday) + 1 }
+            if day.week == 1 {
+                day.name = "$wd_name in the Octave of Easter"
+            } else if wd == 0 {
+                day.name = "${ordinal(day.week)} Sunday of Easter"
+            } else {
+                day.name = "$wd_name of the ${ordinal(day.week)} Week of Easter"
+            }
+        },
+    }
+    // A principal celebration on this date names the day and sets its color.
+    for c in celebrations(year)? {
+        if c.date == d {
+            day.name = c.name.clone()
+            day.celebration = c.key.clone()
+            day.color = c.color
+        }
+    }
+    day
+}

@@ -1,0 +1,11 @@
+/// The `churchyear` command: prints a year's church calendar or describes one date.
+Package {
+    name: "churchyear.cli"
+    version: "0.1.0"
+    entry: "churchyear.cli.main"
+    caps: [.Env, .Stdio]
+    test_caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "churchyear", caps: [] }
+    ]
+}

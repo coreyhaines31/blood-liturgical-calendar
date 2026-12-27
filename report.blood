@@ -1,0 +1,123 @@
+/// JSON-ready reports of a church year and of one date, with dates as `YYYY-MM-DD` text
+/// and seasons and colors as lowercase keys. Encode them with `std.json.encode`.
+namespace churchyear
+
+/// One celebration in a `YearReport`.
+@derive(std.Json, Eq, Show)
+pub struct CelebrationReport {
+    pub key: str,
+    pub name: str,
+    pub date: str,
+    pub weekday: str,
+    pub color: Option<str>,
+}
+
+/// One season in a `YearReport`.
+@derive(std.Json, Eq, Show)
+pub struct SeasonReport {
+    pub season: str,
+    pub name: str,
+    pub start: str,
+    pub end: str,
+    pub color: Option<str>,
+}
+
+/// A calendar year's dates, seasons and cycles.
+@derive(std.Json, Eq, Show)
+pub struct YearReport {
+    pub year: u64,
+    pub liturgical_year: u64,
+    pub liturgical_year_start: str,
+    pub sunday_cycle: str,
+    pub weekday_cycle: str,
+    pub next_liturgical_year: u64,
+    pub next_sunday_cycle: str,
+    pub easter: str,
+    pub orthodox_easter: str,
+    pub celebrations: Vec<CelebrationReport>,
+    pub seasons: Vec<SeasonReport>,
+}
+
+/// One date's season, name, week, colors and cycles.
+@derive(std.Json, Eq, Show)
+pub struct DayReport {
+    pub date: str,
+    pub weekday: str,
+    pub season: str,
+    pub season_name: str,
+    pub name: str,
+    pub celebration: Option<str>,
+    pub week: Option<u64>,
+    pub color: Option<str>,
+    pub alt_color: Option<str>,
+    pub liturgical_year: u64,
+    pub sunday_cycle: str,
+    pub weekday_cycle: str,
+}
+
+/// A color's name, or `.None`.
+pub fn color_name(c: Option<Color>) -> Option<str> {
+    match c {
+        .Some(color) => .Some(color.name()),
+        .None => .None,
+    }
+}
+
+/// The report for a calendar year.
+pub fn year_report(year: u64) -> YearReport fails { BadDate } {
+    let cy = church_year(year)?
+    let celebrations: Vec<CelebrationReport> = []
+    for c in cy.celebrations {
+        celebrations.push(CelebrationReport {
+            key: c.key.clone(),
+            name: c.name.clone(),
+            date: c.date.iso(),
+            weekday: weekday_name(c.date.weekday()),
+            color: color_name(c.color),
+        })
+    }
+    let seasons: Vec<SeasonReport> = []
+    for s in cy.seasons {
+        seasons.push(SeasonReport {
+            season: s.season.key(),
+            name: s.season.name(),
+            start: s.start.iso(),
+            end: s.end.iso(),
+            color: color_name(s.season.color()),
+        })
+    }
+    // The previous Advent Sunday, computed directly so 1583 still has one.
+    let start = Date { year: year - 1, month: 12, day: 24 }.sunday_on_or_before().minus(21)
+    YearReport {
+        year,
+        liturgical_year: cy.liturgical_year,
+        liturgical_year_start: start.iso(),
+        sunday_cycle: cy.sunday_cycle.clone(),
+        weekday_cycle: cy.weekday_cycle.clone(),
+        next_liturgical_year: year + 1,
+        next_sunday_cycle: cy.next_sunday_cycle.clone(),
+        easter: cy.easter.iso(),
+        orthodox_easter: cy.orthodox_easter.iso(),
+        celebrations,
+        seasons,
+    }
+}
+
+/// The report for one date.
+pub fn day_report(d: Date) -> DayReport fails { BadDate } {
+    let day = describe(d)?
+    DayReport {
+        date: d.iso(),
+        weekday: weekday_name(day.weekday),
+        season: day.season.key(),
+        season_name: day.season.name(),
+        name: day.name.clone(),
+        celebration: if day.celebration.is_empty() { .None } else { .Some(day.celebration.clone()) },
+        week: if day.week == 0 { .None } else { .Some(day.week) },
+        color: color_name(day.color),
+        alt_color: color_name(day.alt_color),
+        liturgical_year: day.liturgical_year,
+        sunday_cycle: day.sunday_cycle.clone(),
+        weekday_cycle: day.weekday_cycle.clone(),
+    }
+}
