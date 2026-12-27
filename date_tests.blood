@@ -1,0 +1,41 @@
+namespace churchyear
+
+test "leap years follow the Gregorian century rule" {
+    assert is_leap_year(2024) && is_leap_year(2000) && is_leap_year(1600)
+    assert !is_leap_year(2026) && !is_leap_year(1900) && !is_leap_year(2100)
+    assert days_in_month(2024, 2) == 29 && days_in_month(2100, 2) == 28 && days_in_month(2000, 2) == 29
+}
+
+test "days and weekdays round-trip" {
+    let d = Date.new(1970, 1, 1)?
+    assert d.weekday() == 4
+    assert Date.new(2026, 12, 25)?.weekday() == 5
+    assert Date.new(2026, 12, 27)?.weekday() == 0
+    assert Date.from_days(Date.new(2024, 2, 29)?.to_days()) == Date.new(2024, 2, 29)?
+    assert Date.new(2024, 2, 28)?.plus(1) == Date.new(2024, 2, 29)?
+    assert Date.new(2026, 2, 28)?.plus(1) == Date.new(2026, 3, 1)?
+    assert Date.new(2027, 1, 1)?.minus(1) == Date.new(2026, 12, 31)?
+    assert Date.new(2026, 12, 5)?.iso() == "2026-12-05"
+}
+
+test "parsing accepts real dates only" {
+    assert parse_date("2026-12-25")? == Date { year: 2026, month: 12, day: 25 }
+    assert parse_date("2024-02-29")? == Date { year: 2024, month: 2, day: 29 }
+    assert parse_date("2000-02-29")? == Date { year: 2000, month: 2, day: 29 }
+    for bad in ["2026-02-29", "2100-02-29", "2026-13-01", "2026-00-10", "2026-04-31", "2026-01-00",
+                "2026-1-5", "26-01-05", "2026/01/05", "abcd-ef-gh", "2026-01-0x", "", "2026-01-05-",
+                "+026-01-05", "1582-12-31", "2026-12-25T00:00"] {
+        assert (try parse_date(bad)).is_err()
+    }
+    let .Some(e) = (try parse_date("2026-02-29")).err() else { assert false; return }
+    assert e.message == "day 29 is not in February 2026, which has 28 days"
+}
+
+test "parsing years checks the range" {
+    assert parse_year("2026")? == 2026
+    assert parse_year("1583")? == 1583 && parse_year("9999")? == 9999
+    for bad in ["1582", "0000", "26", "20266", "20x6", "", "-2026", " 2026"] {
+        assert (try parse_year(bad)).is_err()
+    }
+    assert (try Date.new(10000, 1, 1)).is_err()
+}
